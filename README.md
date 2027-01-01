@@ -481,3 +481,324 @@ human verification and qualitative data analysis support.
 
 This would require appropriate research ethics,
 data protection and scientific validation.
+
+### 17. Post-Submission Improvements Based on Reviewer Feedback
+
+Following the initial submission through Pull Request #51,
+the implementation was reviewed and improved in response
+to the automated Ironhack feedback.
+
+The improvements focus on configurability, reliability,
+reproducibility, automated testing, data protection
+and software maintainability.
+
+#### 17.1 Basic Transcription Improvements
+
+The basic transcription script now supports:
+
+- Configurable audio input paths.
+- Configurable output directories.
+- Configurable output filename prefixes.
+- Input and response validation.
+- Protection against accidental file overwriting.
+- Independent offline response validation tests.
+
+Available parameters:
+
+```bash
+python basic_transcription.py --help
+```
+
+Example using synthetic healthcare audio:
+
+```bash
+python basic_transcription.py \
+  --input audio/healthcare_test.wav \
+  --output-dir outputs \
+  --prefix healthcare_basic
+```
+
+This command requires a configured OpenAI API key
+and the locally prepared synthetic audio file.
+
+#### 17.2 Guided Transcription Improvements
+
+The guided transcription script now supports
+configurable contextual prompts and input/output paths.
+
+Example:
+
+```bash
+python guided_transcription.py \
+  --input audio/healthcare_test.wav \
+  --output-dir outputs \
+  --prefix healthcare_guided \
+  --prompt "Orthopaedic surgery, total hip replacement, surgical instruments."
+```
+
+Empty prompts are rejected before transcription.
+
+Mock API tests verify that the contextual prompt
+is correctly forwarded to the transcription API.
+
+#### 17.3 Reproducible Transcription Comparison
+
+A new implementation file was introduced:
+
+- [compare_transcriptions.py](compare_transcriptions.py)
+
+The comparison functionality includes:
+
+- Text normalisation.
+- Word-level comparison.
+- Identification of transcription differences.
+- Word Error Rate (WER).
+- Structured JSON comparison reports.
+- Optional reference transcription.
+
+Reproduce the synthetic comparison:
+
+```bash
+python compare_transcriptions.py \
+  --unguided tests/fixtures/unguided.txt \
+  --guided tests/fixtures/guided.txt \
+  --reference tests/fixtures/reference.txt \
+  --output outputs/synthetic_comparison.json
+```
+
+Synthetic comparison results:
+
+| Approach | Word Error Rate |
+| -------- | --------------: |
+| Unguided |          14.29% |
+| Guided   |           0.00% |
+
+The synthetic example demonstrates the importance
+of distinguishing between clinically relevant terms,
+such as knee replacement and hip replacement.
+
+These manually constructed fixtures demonstrate
+the comparison algorithm and do not establish
+actual Whisper transcription accuracy.
+
+Supporting evidence:
+
+- [Synthetic comparison report](tests/fixtures/comparison_report.json)
+- [Reference text](tests/fixtures/reference.txt)
+- [Unguided text](tests/fixtures/unguided.txt)
+- [Guided text](tests/fixtures/guided.txt)
+
+#### 17.4 Configurable Audio Chunking
+
+Audio chunking now supports:
+
+- Configurable chunk duration.
+- Configurable input and output paths.
+- Full source duration validation.
+- Sequential chunk identifiers.
+- Detection of gaps and overlaps.
+- Validation of the final partial chunk.
+
+Example:
+
+```bash
+python audio_chunking.py \
+  --input audio/healthcare_test.wav \
+  --chunk-seconds 2 \
+  --chunk-dir chunks/healthcare \
+  --output-dir outputs/healthcare
+```
+
+The synthetic healthcare recording was successfully
+divided into four chunks.
+
+| Chunk | Start |   End |
+| ----- | ----: | ----: |
+| 1     | 0.000 | 2.000 |
+| 2     | 2.000 | 4.000 |
+| 3     | 4.000 | 6.000 |
+| 4     | 6.000 | 6.862 |
+
+Full audio coverage validation passed.
+
+Shorter chunks can reduce individual request sizes
+but increase the number of files and API requests.
+
+Longer chunks preserve more conversational context
+but must remain within supported file size limits.
+
+#### 17.5 Timestamp Validation and Alignment
+
+The timestamped transcription implementation
+was extended to validate relationships between
+multiple chunk records.
+
+Improvements include:
+
+- Sequential chunk validation.
+- Detection of metadata gaps and overlaps.
+- Source duration verification.
+- Local-to-global timestamp conversion.
+- Chronological segment validation.
+- Handling of silent chunks.
+- Mock API testing across multiple chunks.
+
+Example:
+
+```bash
+python timestamped_transcription.py \
+  --metadata outputs/healthcare/chunk_metadata.json \
+  --output-dir outputs/healthcare \
+  --source-duration 6.862313
+```
+
+This example requires a configured API key
+and previously generated audio chunks.
+
+The source duration must be adjusted when
+using a different recording.
+
+#### 17.6 Export Validation and Reproducibility
+
+The export implementation now provides:
+
+- Configurable input and output paths.
+- Independent segment validation.
+- Consistent timestamp formatting.
+- Consistent text normalisation.
+- TXT, SRT and JSON generation.
+- Protection against accidental overwriting.
+
+Reproduce the synthetic exports:
+
+```bash
+python export_transcription.py \
+  --input tests/fixtures/synthetic_segments.json \
+  --output-dir outputs/synthetic_exports
+```
+
+Supporting evidence:
+
+- [Synthetic segments](tests/fixtures/synthetic_segments.json)
+- [TXT export](tests/fixtures/exports/final_transcription.txt)
+- [SRT export](tests/fixtures/exports/final_transcription.srt)
+- [JSON export](tests/fixtures/exports/final_transcription.json)
+
+All three synthetic export formats were generated
+and manually inspected successfully.
+
+Automated tests additionally verify their structure,
+timestamp formatting, content consistency and
+reproducibility.
+
+#### 17.7 Automated Testing and Regression Results
+
+The Python standard library unittest framework
+was used to implement independent automated tests.
+
+| Test module               | Tests passed |
+| ------------------------- | -----------: |
+| Basic transcription       |            7 |
+| Guided transcription      |            6 |
+| Transcription comparison  |           10 |
+| Audio chunking            |           12 |
+| Timestamped transcription |           18 |
+| Export transcription      |           27 |
+| Total                     |           80 |
+
+Execute the complete offline test suite:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Observed result:
+
+```text
+Ran 80 tests in 0.135s
+
+OK
+```
+
+All 80 automated tests passed successfully.
+
+The offline test suite does not require
+live API calls or additional API credits.
+
+Python syntax and dependency compatibility
+were also verified:
+
+```bash
+python -m py_compile *.py tests/*.py
+python -m pip check
+```
+
+No broken requirements were found.
+
+#### 17.8 Security, Privacy and Data Governance
+
+The implementation follows the principles of:
+
+- Secure API credential management.
+- Data minimisation.
+- Separation of source data and software.
+- Exclusion of private environment files.
+- Exclusion of local audio recordings.
+- Exclusion of restricted audio-derived transcripts.
+- Publication of synthetic test evidence only.
+
+The synthetic healthcare examples contain
+no real patient information.
+
+Actual healthcare implementation would require
+appropriate consent, data protection, confidentiality,
+human verification and regulatory assessment.
+
+#### 17.9 Remaining Limitations
+
+The automated test results demonstrate
+software functionality under the tested conditions.
+
+They do not establish clinical validity
+or general speech recognition accuracy.
+
+The synthetic WER example is illustrative
+and is not a clinical performance benchmark.
+
+Live API verification of the refactored
+end-to-end transcription workflow remains pending.
+
+Overwrite protection is intended for ordinary
+sequential execution and does not provide
+transactional protection against interrupted
+or concurrent file operations.
+
+Long recordings, background noise, accents,
+multiple speakers and specialised medical terminology
+require further evaluation.
+
+#### 17.10 Professional Learning Outcomes
+
+This improvement iteration strengthened my
+understanding of:
+
+- Software refactoring.
+- Command-line interfaces.
+- Configurable AI workflows.
+- Automated unit testing.
+- Mock API testing.
+- Regression testing.
+- Input and output validation.
+- Reproducibility.
+- Software reliability.
+- Responsible healthcare AI integration.
+
+The implementation demonstrates how reviewer
+feedback can be translated into measurable
+technical improvements while preserving
+data protection and reproducibility.
+
+These competencies are particularly relevant
+to healthcare AI consulting, clinical software
+integration, qualitative research and digital
+surgical education.

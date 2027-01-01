@@ -1,30 +1,59 @@
 
+import argparse
 import json
 import math
 from pathlib import Path
 
-# Define input and output paths
-output_dir = Path("outputs")
-input_path = output_dir / "timestamped_segments.json"
 
-# Validate input file
-if not input_path.is_file():
-    raise SystemExit("Error: Timestamped segments file not found.")
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Export validated timestamped transcriptions"
+    )
 
-try:
-    segments = json.loads(input_path.read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError):
-    raise SystemExit("Error: Unable to read timestamped segments.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=Path("outputs/timestamped_segments.json")
+    )
 
-if not isinstance(segments, list) or not segments:
-    raise SystemExit("Error: No valid segments found.")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("outputs")
+    )
 
-# Convert seconds into formatted timestamps
+    parser.add_argument(
+        "--overwrite",
+        action="store_true"
+    )
+
+    return parser.parse_args()
+
+
 def format_timestamp(seconds, separator=","):
+    if (
+        type(seconds) not in (int, float)
+        or not math.isfinite(seconds)
+        or seconds < 0
+    ):
+        raise ValueError("Invalid timestamp.")
+
+    if separator not in (",", "."):
+        raise ValueError("Invalid timestamp separator.")
+
     milliseconds = round(seconds * 1000)
-    hours, remainder = divmod(milliseconds, 3600000)
-    minutes, remainder = divmod(remainder, 60000)
-    secs, millis = divmod(remainder, 1000)
+
+    hours, remainder = divmod(
+        milliseconds, 3600000
+    )
+
+    minutes, remainder = divmod(
+        remainder, 60000
+    )
+
+    secs, millis = divmod(
+        remainder, 1000
+    )
 
     return (
         f"{hours:02d}:{minutes:02d}:{secs:02d}"
@@ -32,69 +61,170 @@ def format_timestamp(seconds, separator=","):
     )
 
 
-# Prepare export content
-text_lines = []
-srt_lines = []
-previous_end = 0
+def validate_segments(segments):
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("No valid segments found.")
 
-for index, segment in enumerate(segments, start=1):
+    validated = []
+    previous_end = 0.0
 
-    if not isinstance(segment, dict):
-        raise SystemExit(f"Error: Invalid segment {index}.")
+    for index, segment in enumerate(segments, start=1):
 
-    start = segment.get("start_seconds")
-    end = segment.get("end_seconds")
-    text = segment.get("text")
+        if not isinstance(segment, dict):
+            raise ValueError(
+                f"Invalid segment record {index}."
+            )
 
-    if (
-        type(start) not in (int, float)
-        or type(end) not in (int, float)
-        or not math.isfinite(start)
-        or not math.isfinite(end)
-        or start < previous_end
-        or end <= start
-        or not isinstance(text, str)
-        or not text.strip()
-    ):
-        raise SystemExit(f"Error: Invalid segment {index}.")
+        start = segment.get("start_seconds")
+        end = segment.get("end_seconds")
+        text = segment.get("text")
 
-    previous_end = end
-    text = text.strip()
+        if (
+            type(start) not in (int, float)
+            or type(end) not in (int, float)
+            or not math.isfinite(start)
+            or not math.isfinite(end)
+            or start < previous_end
+            or end <= start
+            or not isinstance(text, str)
+            or not text.strip()
+        ):
+            raise ValueError(
+                f"Invalid segment {index}."
+            )
 
-    # Human-readable text format
-    text_lines.append(
-        f"[{format_timestamp(start, '.')} - "
-        f"{format_timestamp(end, '.')}] {text}"
+        if round(end * 1000) <= round(start * 1000):
+            raise ValueError(
+                f"Invalid rounded duration in segment {index}."
+            )
+
+        record = dict(segment)
+
+        # Keep text consistent across TXT, SRT and JSON.
+        record["text"] = " ".join(text.split())
+
+        validated.append(record)
+        previous_end = end
+
+    return validated
+
+
+def load_segments(input_path):
+    try:
+        segments = json.loads(
+            Path(input_path).read_text(
+                encoding="utf-8"
+            )
+        )
+
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            "Unable to read timestamped segments."
+        ) from error
+
+    return validate_segments(segments)
+
+
+def build_export_content(segments):
+    segments = validate_segments(segments)
+
+    text_lines = []
+    srt_blocks = []
+
+    for index, segment in enumerate(segments, start=1):
+
+        start = segment["start_seconds"]
+        end = segment["end_seconds"]
+        text = segment["text"]
+
+        # Human-readable TXT format.
+        text_lines.append(
+            f"[{format_timestamp(start, '.')} - "
+            f"{format_timestamp(end, '.')}] {text}"
+        )
+
+        # Standard SRT subtitle format.
+        srt_blocks.append(
+            f"{index}\n"
+            f"{format_timestamp(start, ',')} --> "
+            f"{format_timestamp(end, ',')}\n"
+            f"{text}"
+        )
+
+    return {
+        "txt": "\n".join(text_lines) + "\n",
+        "srt": "\n\n".join(srt_blocks) + "\n\n",
+        "json": json.dumps(
+            segments,
+            indent=2,
+            ensure_ascii=False,
+            allow_nan=False
+        ) + "\n"
+    }
+
+
+def export_segments(
+    segments,
+    output_dir,
+    overwrite=False
+):
+    output_dir = Path(output_dir)
+
+    content = build_export_content(segments)
+
+    paths = {
+        extension: (
+            output_dir
+            / f"final_transcription.{extension}"
+        )
+        for extension in ("txt", "srt", "json")
+    }
+
+    # Check all output paths before writing any files.
+    if not overwrite:
+        for path in paths.values():
+            if path.exists():
+                raise ValueError(
+                    f"Output already exists: {path}"
+                )
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True
     )
 
-    # SRT subtitle format
-    srt_lines.append(
-        f"{index}\n"
-        f"{format_timestamp(start)} --> "
-        f"{format_timestamp(end)}\n"
-        f"{text}\n"
-    )
+    for extension, path in paths.items():
+        path.write_text(
+            content[extension],
+            encoding="utf-8"
+        )
 
-# Export TXT
-(output_dir / "final_transcription.txt").write_text(
-    "\n".join(text_lines) + "\n",
-    encoding="utf-8"
-)
+    return paths
 
-# Export SRT
-(output_dir / "final_transcription.srt").write_text(
-    "\n".join(srt_lines) + "\n",
-    encoding="utf-8"
-)
 
-# Export JSON
-(output_dir / "final_transcription.json").write_text(
-    json.dumps(segments, indent=2, ensure_ascii=False),
-    encoding="utf-8"
-)
+def main():
+    args = parse_args()
 
-print("Transcription export successful!")
-print(f"Total exported segments: {len(segments)}")
-print("TXT: outputs/final_transcription.txt")
-print("SRT: outputs/final_transcription.srt")
-print("JSON: outputs/final_transcription.json")
+    try:
+        segments = load_segments(args.input)
+
+        paths = export_segments(
+            segments,
+            args.output_dir,
+            overwrite=args.overwrite
+        )
+
+        print("Transcription export successful!")
+        print(
+            f"Total exported segments: {len(segments)}"
+        )
+
+        for extension, path in paths.items():
+            print(f"{extension.upper()}: {path}")
+
+    except (ValueError, OSError) as error:
+        raise SystemExit(f"Error: {error}")
+
+
+if __name__ == "__main__":
+    main()
